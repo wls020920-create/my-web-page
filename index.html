@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地质小黑板 - 专业抽奖系统</title>
+    <style>
+        :root {
+            --primary-color: #ff4757;
+            --bg-color: #2f3542;
+            --panel-bg: #ffffff;
+        }
+
+        body {
+            text-align: center;
+            font-family: "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+            background-color: var(--bg-color);
+            color: white;
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        .wheel-wrapper {
+            position: relative;
+            padding: 20px;
+            border-radius: 50%;
+            background: linear-gradient(145deg, #3e4451, #2a303b);
+            box-shadow: 20px 20px 60px #1d2129, -20px -20px 60px #41495b;
+        }
+
+        /* 关键修改：添加 Flex 居中确保 Canvas 绝对在圆心 */
+        .wheel-outer {
+            width: 420px;
+            height: 420px;
+            border: 10px solid #f1c40f;
+            border-radius: 50%;
+            position: relative;
+            background: #fff;
+            display: flex; /* 新增 */
+            align-items: center; /* 新增 */
+            justify-content: center; /* 新增 */
+            box-sizing: border-box; /* 确保边框不撑大容器 */
+        }
+
+        /* 装饰灯珠校准 */
+        .dot {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background: #fff;
+            border-radius: 50%;
+            left: 50%;
+            top: 5px; /* 调整灯珠距离顶部的距离 */
+            margin-left: -4px; /* 居中校准 */
+            transform-origin: 4px 195px; /* 根据 400px 的圆心调整 */
+            box-shadow: 0 0 10px #fff;
+        }
+
+        .pointer {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40px;
+            height: 50px;
+            background: var(--primary-color);
+            clip-path: polygon(50% 100%, 0 0, 100% 0);
+            z-index: 100;
+        }
+
+        #result-display {
+            margin-top: 30px;
+            height: 40px;
+            font-size: 20px;
+            color: #747d8c;
+        }
+
+        .spin-btn {
+            margin-top: 10px;
+            padding: 15px 60px;
+            font-size: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            background: linear-gradient(to bottom, #ff4757, #e84118);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            box-shadow: 0 5px 15px rgba(232, 65, 24, 0.4);
+            transition: all 0.2s;
+        }
+        .spin-btn:disabled { background: #7f8c8d; box-shadow: none; cursor: not-allowed; }
+
+        .overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            z-index: 999;
+        }
+
+        #winner-modal {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.5);
+            width: 300px;
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 0 100px rgba(255, 71, 87, 0.5);
+            z-index: 2000;
+            text-align: center;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #winner-modal.show { display: block; transform: translate(-50%, -50%) scale(1); }
+        #winner-modal h2 { color: #2f3542; margin: 0; font-size: 18px; }
+        #winner-modal .prize-name { color: var(--primary-color); font-size: 36px; font-weight: bold; margin: 20px 0; }
+        .close-result-btn { background: var(--primary-color); color: white; border: none; padding: 10px 30px; border-radius: 20px; cursor: pointer; font-weight: bold; }
+
+        #admin-modal {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 90%;
+            max-width: 500px;
+            background: white;
+            color: #333;
+            padding: 25px;
+            border-radius: 15px;
+            z-index: 1001;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .item-row { display: flex; gap: 10px; margin-bottom: 10px; }
+        .item-row input { flex: 1; padding: 8px; border: 1px solid #ddd; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+    <h1 style="letter-spacing: 4px; margin-bottom: 10px;">地质小黑板抽奖专用</h1>
+    
+    <div class="wheel-wrapper">
+        <div class="pointer"></div>
+        <div class="wheel-outer" id="dots-container">
+            <canvas id="wheel" width="400" height="400"></canvas>
+        </div>
+    </div>
+
+    <div id="result-display">等待抽奖...</div>
+    <button class="spin-btn" id="spin-btn" onclick="spin()">立即抽奖</button>
+
+    <div class="overlay" id="result-overlay"></div>
+    <div id="winner-modal">
+        <h2>恭喜中奖</h2>
+        <div class="prize-name" id="prize-text">奖项名称</div>
+        <button class="close-result-btn" onclick="closeResult()">确认</button>
+    </div>
+
+    <div id="admin-modal">
+        <h3 style="margin-top:0">⚙️ 管理后台</h3>
+        <div id="inputs-area"></div>
+        <button onclick="addOption()" style="margin-top:10px; cursor:pointer;">+ 添加项</button>
+        <hr>
+        <button onclick="saveAndRefresh()" style="width:100%; padding:10px; background:var(--primary-color); color:white; border:none; border-radius:5px; cursor:pointer;">保存并刷新页面</button>
+    </div>
+
+    <script>
+        const ADMIN_PASSWORD = "020920";
+        let data = JSON.parse(localStorage.getItem('lotteryConfig')) || {
+            options: ["特等奖", "一等奖", "二等奖", "三等奖", "谢谢惠顾"],
+            weights: [1, 5, 10, 20, 50]
+        };
+
+        const canvas = document.getElementById("wheel");
+        const ctx = canvas.getContext("2d");
+        const btn = document.getElementById("spin-btn");
+        let isSpinning = false;
+        let currentRotation = 0; // 记录当前角度防止跳动
+
+        function initDots() {
+            const container = document.getElementById('dots-container');
+            // 清理旧灯珠
+            const oldDots = container.querySelectorAll('.dot');
+            oldDots.forEach(d => d.remove());
+            // 生成新灯珠
+            for (let i = 0; i < 24; i++) {
+                const dot = document.createElement('div');
+                dot.className = 'dot';
+                dot.style.transform = `rotate(${i * 15}deg)`;
+                container.appendChild(dot);
+            }
+        }
+        initDots();
+
+        function draw(rotation = 0) {
+            const num = data.options.length;
+            const arc = (Math.PI * 2) / num;
+            const centerX = 200;
+            const centerY = 200;
+
+            ctx.clearRect(0, 0, 400, 400);
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            ctx.rotate(rotation);
+
+            data.options.forEach((text, i) => {
+                const angle = i * arc;
+                
+                // 绘制扇形
+                ctx.beginPath();
+                ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#f8f9fa';
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, 195, angle, angle + arc); // 半径设为195，留5px余量防止切边
+                ctx.fill();
+                
+                // 绘制边框线
+                ctx.strokeStyle = '#dfe6e9';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // 绘制文字
+                ctx.save();
+                ctx.rotate(angle + arc / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#2d3436";
+                ctx.font = "bold 16px Arial";
+                ctx.fillText(text, 180, 8);
+                ctx.restore();
+            });
+            ctx.restore();
+
+            // 关键：给转盘最外层加一个同心圆环，视觉上纠偏
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 196, 0, Math.PI * 2);
+            ctx.strokeStyle = '#f1c40f'; // 与外部边框同色
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        // 初始绘制
+        draw(0);
+
+        function spin() {
+            if (isSpinning) return;
+            isSpinning = true;
+            btn.disabled = true;
+            document.getElementById("result-display").innerText = "抽奖中...";
+
+            const totalWeight = data.weights.reduce((a, b) => a + b, 0);
+            let random = Math.random() * totalWeight;
+            let selectedIndex = 0;
+            for (let i = 0; i < data.weights.length; i++) {
+                if (random < data.weights[i]) {
+                    selectedIndex = i;
+                    break;
+                }
+                random -= data.weights[i];
+            }
+
+            const arc = (Math.PI * 2) / data.options.length;
+            // 目标角度校准（让指针指在奖项中间）
+            const targetRotate = (Math.PI * 1.5) - (selectedIndex * arc + arc / 2);
+            const extraSpins = 10 * Math.PI * 2; 
+            const finalRotation = targetRotate + extraSpins;
+            
+            const start = performance.now();
+            const duration = 5000;
+
+            function animate(now) {
+                const elapsed = now - start;
+                const progress = Math.min(elapsed / duration, 1);
+                const easeOut = 1 - Math.pow(1 - progress, 4);
+                
+                currentRotation = easeOut * finalRotation;
+                draw(currentRotation);
+
+                if (progress < 1) {
+                    requestAnimationFrame(animate);
+                } else {
+                    isSpinning = false;
+                    btn.disabled = false;
+                    showResult(data.options[selectedIndex]);
+                }
+            }
+            requestAnimationFrame(animate);
+        }
+
+        function showResult(prize) {
+            document.getElementById('prize-text').innerText = prize;
+            document.getElementById('result-overlay').style.display = 'block';
+            const modal = document.getElementById('winner-modal');
+            modal.style.display = 'block';
+            setTimeout(() => modal.classList.add('show'), 10);
+        }
+
+        function closeResult() {
+            document.getElementById('result-overlay').style.display = 'none';
+            const modal = document.getElementById('winner-modal');
+            modal.classList.remove('show');
+            setTimeout(() => modal.style.display = 'none', 300);
+            document.getElementById("result-display").innerText = "抽奖完成！";
+        }
+
+        // 管理后台逻辑（保持不变）
+        let clickCount = 0;
+        let lastClickTime = 0;
+        document.body.addEventListener('click', (e) => {
+            if (e.target === document.body || e.target.tagName === 'H1') {
+                const now = Date.now();
+                if (now - lastClickTime > 1000) clickCount = 0;
+                clickCount++;
+                lastClickTime = now;
+                if (clickCount === 5) {
+                    const pw = prompt("请输入管理员密码：");
+                    if (pw === ADMIN_PASSWORD) showAdmin();
+                    else if(pw) alert("密码错误");
+                    clickCount = 0;
+                }
+            }
+        });
+
+        function showAdmin() {
+            document.getElementById('admin-modal').style.display = 'block';
+            document.getElementById('result-overlay').style.display = 'block';
+            renderInputs();
+        }
+        function hideAdmin() {
+            document.getElementById('admin-modal').style.display = 'none';
+            document.getElementById('result-overlay').style.display = 'none';
+        }
+        function renderInputs() {
+            const area = document.getElementById('inputs-area');
+            area.innerHTML = '';
+            data.options.forEach((opt, i) => {
+                const div = document.createElement('div');
+                div.className = 'item-row';
+                div.innerHTML = `<input type="text" value="${opt}" id="opt-${i}">
+                    <input type="number" value="${data.weights[i]}" id="weight-${i}" style="width:70px">
+                    <button onclick="removeOption(${i})">×</button>`;
+                area.appendChild(div);
+            });
+        }
+        function removeOption(i) { data.options.splice(i, 1); data.weights.splice(i, 1); renderInputs(); }
+        function addOption() { data.options.push("新奖项"); data.weights.push(10); renderInputs(); }
+        function saveAndRefresh() {
+            const newOpts = [], newWeights = [];
+            for(let i=0; i<data.options.length; i++) {
+                newOpts.push(document.getElementById(`opt-${i}`).value);
+                newWeights.push(Number(document.getElementById(`weight-${i}`).value));
+            }
+            data.options = newOpts; data.weights = newWeights;
+            localStorage.setItem('lotteryConfig', JSON.stringify(data));
+            location.reload();
+        }
+    </script>
+</body>
+</html>
